@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pomodoro Timer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: white;
+        }
+
+        .container {
+            text-align: center;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 50px;
+            border-radius: 20px;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+            max-width: 600px;
+        }
+
+        h1 {
+            font-size: 2.5em;
+            margin-bottom: 20px;
+        }
+
+        .timer {
+            font-size: 5em;
+            font-weight: bold;
+            margin: 30px 0;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .status {
+            font-size: 1.5em;
+            margin: 20px 0;
+            padding: 15px 30px;
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            display: inline-block;
+        }
+
+        .work {
+            background: rgba(239, 68, 68, 0.3);
+        }
+
+        .break {
+            background: rgba(34, 197, 94, 0.3);
+        }
+
+        button {
+            font-size: 1.2em;
+            padding: 15px 40px;
+            margin: 10px;
+            border: none;
+            border-radius: 10px;
+            background: white;
+            color: #667eea;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .notification-status {
+            margin-top: 20px;
+            padding: 10px;
+            font-size: 0.9em;
+            background: rgba(255, 255, 255, 0.15);
+            border-radius: 8px;
+        }
+
+        .setup-instructions {
+            background: rgba(255, 255, 255, 0.2);
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            text-align: left;
+            font-size: 0.9em;
+            line-height: 1.6;
+        }
+
+        .setup-instructions h3 {
+            margin-bottom: 10px;
+            color: #ffd700;
+        }
+
+        .setup-instructions code {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'Courier New', monospace;
+        }
+
+        .setup-instructions ol {
+            margin-left: 20px;
+        }
+
+        .setup-instructions li {
+            margin: 8px 0;
+        }
+
+        .hide {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="setup-instructions" id="setupInstructions">
+            <h3>⚠️ Setup Required for Notifications</h3>
+            <p>Chrome blocks notifications on local files. Follow these steps:</p>
+            <ol>
+                <li><strong>Option 1 (Easiest):</strong> Use Python's built-in server
+                    <br>• Open terminal/command prompt in the folder with this file
+                    <br>• Run: <code>python -m http.server 8000</code>
+                    <br>• Open: <code>http://localhost:8000</code> in Chrome
+                </li>
+                <li><strong>Option 2:</strong> Use VS Code with "Live Server" extension</li>
+                <li><strong>Option 3:</strong> Upload to any web hosting service</li>
+            </ol>
+            <button onclick="dismissSetup()">I've Set Up a Server - Start Timer</button>
+        </div>
+
+        <div id="timerApp" class="hide">
+            <h1>🍅 Pomodoro Timer</h1>
+            <div class="status work" id="status">Work Time</div>
+            <div class="timer" id="timer">25:00</div>
+            <div>
+                <button id="startBtn" onclick="startTimer()">Start</button>
+                <button onclick="resetTimer()">Reset</button>
+            </div>
+            <div class="notification-status" id="notifStatus">
+                Click "Start" to enable notifications
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let timeLeft = 25 * 60;
+        let isRunning = false;
+        let isBreak = false;
+        let interval;
+        let audio = new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBjKJ0fPTgjMGHm7A7+OZURE=');
+
+        function dismissSetup() {
+            document.getElementById('setupInstructions').classList.add('hide');
+            document.getElementById('timerApp').classList.remove('hide');
+            checkNotificationSupport();
+        }
+
+        // Auto-dismiss setup if running on a server
+        if (window.location.protocol !== 'file:') {
+            dismissSetup();
+        }
+
+        function checkNotificationSupport() {
+            if (window.location.protocol === 'file:') {
+                document.getElementById('notifStatus').textContent = '⚠️ Running on file:// - notifications disabled. Use a server!';
+                document.getElementById('notifStatus').style.background = 'rgba(239, 68, 68, 0.3)';
+            } else if (!('Notification' in window)) {
+                document.getElementById('notifStatus').textContent = '⚠ Notifications not supported in this browser';
+            } else {
+                document.getElementById('notifStatus').textContent = 'Click "Start" to enable notifications';
+            }
+        }
+
+        function requestNotificationPermission() {
+            if ('Notification' in window && window.location.protocol !== 'file:') {
+                Notification.requestPermission().then(permission => {
+                    if (permission === 'granted') {
+                        document.getElementById('notifStatus').textContent = '✓ Notifications enabled';
+                        document.getElementById('notifStatus').style.background = 'rgba(34, 197, 94, 0.3)';
+                        
+                        // Show test notification
+                        new Notification('Pomodoro Timer Ready!', {
+                            body: 'Notifications are working. Timer will alert you when sessions end.',
+                            icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="%23667eea"/><text x="50" y="65" font-size="50" text-anchor="middle" fill="white">🍅</text></svg>',
+                        });
+                    } else {
+                        document.getElementById('notifStatus').textContent = '⚠ Please enable notifications in browser settings';
+                        document.getElementById('notifStatus').style.background = 'rgba(239, 68, 68, 0.3)';
+                    }
+                });
+            }
+        }
+
+        function showNotification(title, body) {
+            // Play sound
+            audio.play().catch(e => console.log('Audio play failed:', e));
+
+            // Vibrate if supported
+            if ('vibrate' in navigator) {
+                navigator.vibrate([200, 100, 200]);
+            }
+
+            if ('Notification' in window && Notification.permission === 'granted' && window.location.protocol !== 'file:') {
+                const notification = new Notification(title, {
+                    body: body,
+                    icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="%23667eea"/><text x="50" y="65" font-size="50" text-anchor="middle" fill="white">🍅</text></svg>',
+                    requireInteraction: true,
+                    tag: 'pomodoro-timer',
+                    silent: false
+                });
+
+                notification.onclick = () => {
+                    window.focus();
+                    notification.close();
+                };
+            }
+
+            // Visual alert that stays on screen
+            showVisualAlert(title, body);
+        }
+
+        function showVisualAlert(title, body) {
+            const alertDiv = document.createElement('div');
+            alertDiv.style.cssText = `
+                position: fixed;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%);
+                background: white;
+                color: #667eea;
+                padding: 40px;
+                border-radius: 20px;
+                box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+                z-index: 10000;
+                text-align: center;
+                min-width: 300px;
+                animation: pulse 1s infinite;
+            `;
+            alertDiv.innerHTML = `
+                <h2 style="margin-bottom: 20px; font-size: 2em;">${title}</h2>
+                <p style="margin-bottom: 30px; font-size: 1.2em;">${body}</p>
+                <button onclick="this.parentElement.remove()" style="font-size: 1.2em; padding: 15px 40px; border: none; border-radius: 10px; background: #667eea; color: white; cursor: pointer; font-weight: bold;">OK</button>
+            `;
+            document.body.appendChild(alertDiv);
+
+            // Auto-close after 30 seconds if not clicked
+            setTimeout(() => {
+                if (alertDiv.parentElement) {
+                    alertDiv.remove();
+                }
+            }, 30000);
+        }
+
+        function updateDisplay() {
+            const minutes = Math.floor(timeLeft / 60);
+            const seconds = timeLeft % 60;
+            document.getElementById('timer').textContent = 
+                `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+            
+            // Update page title so user can see timer in tab
+            document.title = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')} - Pomodoro`;
+        }
+
+        function startTimer() {
+            if (!isRunning) {
+                requestNotificationPermission();
+                isRunning = true;
+                document.getElementById('startBtn').textContent = 'Pause';
+                
+                interval = setInterval(() => {
+                    timeLeft--;
+                    updateDisplay();
+
+                    if (timeLeft <= 0) {
+                        clearInterval(interval);
+                        isRunning = false;
+                        
+                        if (!isBreak) {
+                            // Work session ended
+                            showNotification(
+                                '✅ Work Session Complete!', 
+                                'Great job! Time to relax for 5 minutes.'
+                            );
+                            isBreak = true;
+                            timeLeft = 5 * 60;
+                            document.getElementById('status').textContent = 'Break Time';
+                            document.getElementById('status').className = 'status break';
+                            document.getElementById('startBtn').textContent = 'Start Break';
+                            document.title = 'Break Time - Pomodoro';
+                        } else {
+                            // Break ended
+                            showNotification(
+                                '🔔 Break Over!', 
+                                'Time to get back to work!'
+                            );
+                            isBreak = false;
+                            timeLeft = 25 * 60;
+                            document.getElementById('status').textContent = 'Work Time';
+                            document.getElementById('status').className = 'status work';
+                            document.getElementById('startBtn').textContent = 'Start Work';
+                            document.title = 'Work Time - Pomodoro';
+                        }
+                        
+                        updateDisplay();
+                    }
+                }, 1000);
+            } else {
+                // Pause
+                clearInterval(interval);
+                isRunning = false;
+                document.getElementById('startBtn').textContent = 'Resume';
+            }
+        }
+
+        function resetTimer() {
+            clearInterval(interval);
+            isRunning = false;
+            isBreak = false;
+            timeLeft = 25 * 60;
+            document.getElementById('status').textContent = 'Work Time';
+            document.getElementById('status').className = 'status work';
+            document.getElementById('startBtn').textContent = 'Start';
+            document.title = 'Pomodoro Timer';
+            updateDisplay();
+        }
+
+        // Keep page active
+        setInterval(() => {
+            console.log('Timer active');
+        }, 30000);
+    </script>
+</body>
+</html>
